@@ -1,0 +1,53 @@
+name: Probe CrowLLM
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Models to ask, separated by commas (all of them if empty)
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Ask every model to copy the glitch tokens
+        run: python3 probe.py
+        env:
+          CROWLLM_KEY: ${{ secrets.CROWLLM_KEY }}
+          OPENROUTER_KEY: ${{ secrets.OPENROUTER_KEY }}
+          ONLY: ${{ inputs.only }}
+
+      - name: Keep the answers even if a later step fails
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results
+          path: results
+
+      - name: Pack the raw requests
+        run: |
+          mkdir release
+          cp results/summary.md results/catalogue.json release/
+          tar -czf release/crowllm.tar.gz -C results crowllm
+          tar -czf release/genuine.tar.gz -C results genuine
+
+      - name: Attest the results
+        id: attest
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*
+
+      - name: Publish the results and the attestation as a release
+        run: |
+          cp "${{ steps.attest.outputs.bundle-path }}" attestation.jsonl
+          gh release create "probe-${{ github.run_id }}" release/* attestation.jsonl --title "Probe $(date -u +%F)${ONLY:+ ($ONLY)}" --notes-file results/summary.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ONLY: ${{ inputs.only }}
