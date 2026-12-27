@@ -48,9 +48,10 @@ def ask(site, key, model, seed, extra={}, headers={}):
         **extra,
     }
     attempts = []
+    # Try again when it's busy, but not when it took too long to answer (524): that's already 2 minutes of waiting.
     for _ in range(4):
         attempts.append(fetch(site + "/chat/completions", key, body, headers))
-        if attempts[-1]["status"] not in (429, 500, 502, 503, 504, 524, None):
+        if attempts[-1]["status"] not in (429, 500, 502, 503, 504, None):
             break
         time.sleep(20)
     time.sleep(1)
@@ -217,8 +218,8 @@ if __name__ == "__main__":
     openrouter |= {plain(name): slug for name, slug in OTHER_NAMES.items()}
     genuine_of = {model: openrouter[plain(model)] for model in models if plain(model) in openrouter}
 
-    # CrowLLM limits requests per model, so each model is asked one request at a time, 4 models side by side.
-    with ThreadPoolExecutor(4) as pool:
+    # CrowLLM limits requests per model, so each model is asked one request at a time, 8 models side by side.
+    with ThreadPoolExecutor(8) as pool:
         sold = dict(pool.map(ask_crowllm, models))
     with ThreadPoolExecutor(4) as pool:
         genuine = dict(pool.map(ask_genuine, sorted(set(genuine_of.values()))))
